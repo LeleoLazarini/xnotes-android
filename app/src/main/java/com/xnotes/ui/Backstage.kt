@@ -234,6 +234,9 @@ private const val COMPACT_WIDTH_DP = 600
 /** Open/close animation duration for the sidebar drawer/pane and its scrim. */
 private const val SIDEBAR_ANIM_MS = 150
 
+/** How much of the sidebar is panel colour; the rest lets Home's animated scene show through. */
+private const val SIDEBAR_GLASS = 0.8f
+
 private val SIDEBAR_WIDTH = 264.dp
 private val RAIL_WIDTH = 80.dp
 private val DRAWER_WIDTH = 296.dp
@@ -339,6 +342,7 @@ private fun BackstageContent(
 
     if (compact) {
         Box(Modifier.fillMaxSize().background(palette.bg.toComposeColor())) {
+            SceneBackdrop(prefs.homeScene, paused = editor.noteOpen || editor.secondary?.noteOpen == true)
             BackstageMain(
                 Modifier.fillMaxSize(), editor, view, compact, drawerOpen, { animateClose = true; drawerOpen = true }, { selectView(BackstageView.HOME) },
                 calls, createMode, { createMode = it }, onImportCodeTheme, onImportFont, link, { selectView(BackstageView.PREFERENCES) },
@@ -356,7 +360,7 @@ private fun BackstageContent(
                 enter = slideInHorizontally(animationSpec = tween(SIDEBAR_ANIM_MS), initialOffsetX = { -it }),
                 exit = if (animateClose) slideOutHorizontally(animationSpec = tween(SIDEBAR_ANIM_MS), targetOffsetX = { -it }) else ExitTransition.None,
             ) {
-                BackstageSidebar(Modifier.width(DRAWER_WIDTH), nav, dismissDrawer)
+                BackstageSidebar(Modifier.width(DRAWER_WIDTH).background(palette.panel.toComposeColor()), nav, dismissDrawer)
             }
         }
     } else {
@@ -365,6 +369,7 @@ private fun BackstageContent(
         // The width is read only in layout, so neither direction recomposes anything.
         val width = animateDpAsState(if (railed) RAIL_WIDTH else SIDEBAR_WIDTH, tween(SIDEBAR_ANIM_MS), label = "sidebarWidth")
         Box(Modifier.fillMaxSize().background(palette.bg.toComposeColor())) {
+            SceneBackdrop(prefs.homeScene, paused = editor.noteOpen || editor.secondary?.noteOpen == true)
             // A navigation surface is always on screen here, so the panes never need their own menu button.
             BackstageMain(
                 Modifier.fillMaxSize().layout { measurable, constraints ->
@@ -389,7 +394,7 @@ private fun BackstageContent(
                         val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
                         layout(w, placeable.height) { placeable.place(0, 0) }
                     }
-                    .background(palette.panel.toComposeColor())
+                    .background(palette.panel.toComposeColor().copy(alpha = SIDEBAR_GLASS))
                     .clipToBounds(),
             ) { measurables, constraints ->
                 val shown = measurables[if (railed) 0 else 1].measure(Constraints(maxHeight = constraints.maxHeight, minHeight = constraints.maxHeight))
@@ -437,7 +442,7 @@ private class SidebarNav(
 @Composable
 private fun BackstageSidebar(modifier: Modifier, nav: SidebarNav, onCollapse: () -> Unit) {
     val palette = LocalPalette.current
-    Column(modifier.fillMaxHeight().background(palette.panel.toComposeColor()).padding(vertical = 12.dp)) {
+    Column(modifier.fillMaxHeight().padding(vertical = 12.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -490,7 +495,7 @@ private fun BackstageSidebar(modifier: Modifier, nav: SidebarNav, onCollapse: ()
 private fun BackstageRail(modifier: Modifier, nav: SidebarNav, onExpand: () -> Unit) {
     val palette = LocalPalette.current
     Column(
-        modifier.fillMaxHeight().background(palette.panel.toComposeColor()).padding(vertical = 12.dp),
+        modifier.fillMaxHeight().padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Tooltip(stringResource(R.string.expand_sidebar), side = TipSide.RIGHT) {

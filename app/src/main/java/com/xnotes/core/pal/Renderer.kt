@@ -180,8 +180,21 @@ interface Renderer {
      * A textured run of the ribbon (the [from]..[from]+[count] points): filled with [grain]'s paper
      * grain, point i showing [levels][i] of [GRAIN_LEVELS] coverage steps. Targets without textures
      * fill it plain; the PDF never gets here, because textured ink exports as a raster.
+     * [seed] places the stroke's grain, [amount] (0 smooth .. 1 full tooth) and [size] (coarseness
+     * factor) come from the pen.
      */
-    fun fillGrainRibbon(centers: FloatArray, radii: FloatArray, from: Int, count: Int, color: Rgba, grain: Brush, levels: ByteArray) =
+    fun fillGrainRibbon(
+        centers: FloatArray,
+        radii: FloatArray,
+        from: Int,
+        count: Int,
+        color: Rgba,
+        grain: Brush,
+        levels: ByteArray,
+        seed: Long = 0L,
+        amount: Double = 1.0,
+        size: Double = 1.0,
+    ) =
         fillDiskRibbon(centers, radii, from, count, color)
 
     /** [n] filled dots, dot i at (xy[2i], xy[2i+1]) of radius [radii][i], in one call so a spray stays cheap. */
@@ -245,6 +258,14 @@ interface Renderer {
     fun drawImage(image: ImageData, dest: Rect, orientation: Int = 0, angle: Double = 0.0, flip: Flip = Flip.NONE) {}
 
     fun drawText(text: String, rect: Rect, font: FontSpec, color: Rgba, flags: TextFlags = TextFlags())
+
+    /**
+     * A formatted text box's text in [rect]: [rich]'s spans (bold, colour, highlight, size...),
+     * alignment and line spacing over the base [font] and [color]. Laid out exactly as
+     * [TextMeasurer.measureRich] measures it. Backends without rich text draw it plain.
+     */
+    fun drawRichText(text: String, rect: Rect, font: FontSpec, color: Rgba, rich: com.xnotes.core.text.RichFormat) =
+        drawText(text, rect, font, color)
 
     /**
      * [drawText] turned [angle] radians clockwise about [rect]'s centre: a shape's label, which

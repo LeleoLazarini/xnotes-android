@@ -228,6 +228,11 @@ class CanvasCodec(private val imageCodec: ImageCodec, private val textMeasurer: 
         }
         // Only the textured pen carries a brush, so other strokes stay byte-for-byte as before.
         if (s.tool == Tool.BRUSH) j.name("brush").value(s.config.brush.id)
+        // Texture amount and grain size only mean something on a grain brush.
+        if (s.tool == Tool.BRUSH && s.config.brush.grain) {
+            j.name("grain").value(s.config.grain)
+            j.name("grain_size").value(s.config.grainSize)
+        }
         j.endObject()
         // Samples are almost all of a dense manifest's bytes, so they go out through [JsonWrite.samplePoint], which rounds them: 0.01
         // content px and 0.001 pressure are far below anything visible. Rounding is idempotent,
@@ -691,6 +696,8 @@ class CanvasCodec(private val imageCodec: ImageCodec, private val textMeasurer: 
         var highlighterAlpha: Double? = null
         var highlighterInverse: Boolean? = null
         var brush: String? = null
+        var grain: Double? = null
+        var grainSize: Double? = null
     }
 
     private fun parseItem(p: JsonPull, items: MutableList<CanvasItem>, pending: MutableList<PendingImage>, glue: GlueRead) {
@@ -786,6 +793,8 @@ class CanvasCodec(private val imageCodec: ImageCodec, private val textMeasurer: 
             highlighterAlpha = c?.highlighterAlpha ?: def.highlighterAlpha,
             highlighterInverse = c?.highlighterInverse ?: def.highlighterInverse,
             brush = Brush.fromId(c?.brush) ?: def.brush,
+            grain = c?.grain ?: def.grain,
+            grainSize = c?.grainSize ?: def.grainSize,
         )
         val stroke = Stroke(tool, config, emptyList(), s.speedScale, s.straight, s.smoothScale)
         s.audio?.takeIf { it.size >= 2 }?.let { stroke.audioClip = it[0].toInt(); stroke.audioAt = it[1].toLong() }
@@ -985,6 +994,8 @@ class CanvasCodec(private val imageCodec: ImageCodec, private val textMeasurer: 
                 "highlighter_alpha" -> c.highlighterAlpha = doubleOrNull(p)
                 "highlighter_inverse" -> c.highlighterInverse = boolOrNull(p)
                 "brush" -> c.brush = stringOrNull(p)
+                "grain" -> c.grain = doubleOrNull(p)
+                "grain_size" -> c.grainSize = doubleOrNull(p)
                 else -> p.skipValue()
             }
         }

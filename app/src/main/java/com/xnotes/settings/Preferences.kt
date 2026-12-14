@@ -21,6 +21,8 @@ data class Preferences(
     val materialSurfaceSeed: Rgba = DEFAULT_MATERIAL_SURFACE,
     val cornerStyle: CornerStyle = CornerStyle.SOFT,
     val toolbarLook: ToolbarLook = ToolbarLook(),
+    /** The animated backdrop of Home, its menus and Preferences. */
+    val homeScene: HomeScene = HomeScene(),
     /** A page folds over like paper when the note turns to another page. */
     val pageTurnAnimation: Boolean = true,
     /** The folder (a SAF tree) the daily backup copies the notes into; null when backup is off. */
@@ -185,6 +187,8 @@ data class Preferences(
             backupFolder?.let { put("backup_folder", it) }
             put("last_backup_at", lastBackupAt)
             if (!toolbarLook.grouped) put("toolbar_grouped", false)
+            put("toolbar_case", toolbarLook.case.id)
+            put("home_scene", homeScene.toJson())
             startFullscreen?.let { put("start_fullscreen", it) }
             codeThemePath?.let { put("code_theme_path", it) }
             codeThemeName?.let { put("code_theme_name", it) }
@@ -261,8 +265,10 @@ data class Preferences(
                     size = ToolbarSize.fromId(o.optString("toolbar_size")),
                     floating = o.optBoolean("toolbar_floating", true),
                     grouped = o.optBoolean("toolbar_grouped", true),
+                    case = ToolbarCase.fromId(o.optString("toolbar_case")),
                 ),
                 hideWindowDecoration = o.optBoolean("hide_window_decoration", false),
+                homeScene = HomeScene.fromJson(o.optJSONObject("home_scene")),
                 pageTurnAnimation = o.optBoolean("page_turn_animation", true),
                 backupFolder = o.optString("backup_folder").ifEmpty { null },
                 lastBackupAt = o.optLong("last_backup_at", 0L),

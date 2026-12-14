@@ -21,6 +21,13 @@ interface TextMeasurer {
      */
     fun measure(text: String, font: FontSpec, wrapWidth: Double, flags: TextFlags = TextFlags()): Rect
 
+    /**
+     * [measure] for a formatted text box: [rich]'s character sizes, fonts, alignment and line
+     * spacing change the height. Backends without rich text measure it plain.
+     */
+    fun measureRich(text: String, font: FontSpec, wrapWidth: Double, rich: com.xnotes.core.text.RichFormat): Rect =
+        measure(text, font, wrapWidth)
+
     fun lineHeight(font: FontSpec): Double
 
     /** Baseline metrics for [font]; ascent + descent equals [lineHeight] by construction. */

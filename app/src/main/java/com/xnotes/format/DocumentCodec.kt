@@ -353,6 +353,11 @@ class DocumentCodec(
         }
         // Only the textured pen carries a brush, so other strokes stay byte-for-byte as before.
         if (s.tool == Tool.BRUSH) j.name("brush").value(s.config.brush.id)
+        // Texture amount and grain size only mean something on a grain brush.
+        if (s.tool == Tool.BRUSH && s.config.brush.grain) {
+            j.name("grain").value(s.config.grain)
+            j.name("grain_size").value(s.config.grainSize)
+        }
         j.endObject()
         // Samples are ~97% of a dense manifest's bytes, so they go out through [JsonWrite.samplePoint], which rounds them: 0.01
         // content px (2dp) and 0.001 pressure (3dp) are far below anything visible, and a
@@ -411,6 +416,7 @@ class DocumentCodec(
         if (t.layer != 0) j.name("layer").value(t.layer)
         t.linkPage?.let { j.name("link_page").value(it) }
         if (t.fromCalendar) j.name("from_calendar").value(true)
+        if (TextFormatJson.hasFormat(t)) j.name("rich").value(TextFormatJson.write(t))
         j.endObject()
     }
 
@@ -987,6 +993,7 @@ class DocumentCodec(
         var rgba: Rgba? = null
         var pointSize = TextItem.DEFAULT_POINT_SIZE
         var fontFace = ""
+        var rich: String? = null
         var shape: String? = null
         var geom: String? = null
         var flipGeom: String? = null
@@ -1028,6 +1035,8 @@ class DocumentCodec(
         var highlighterAlpha: Double? = null
         var highlighterInverse: Boolean? = null
         var brush: String? = null
+        var grain: Double? = null
+        var grainSize: Double? = null
     }
 
     private fun parseItem(p: JsonPull, items: MutableList<CanvasItem>, pending: MutableList<PendingImage>, glue: GlueRead) {
@@ -1058,6 +1067,7 @@ class DocumentCodec(
                 "rgba" -> s.rgba = rgbaOrNull(p)
                 "point_size" -> s.pointSize = doubleOr(p, TextItem.DEFAULT_POINT_SIZE)
                 "font_face" -> s.fontFace = stringOr(p, "")
+                "rich" -> s.rich = stringOrNull(p)
                 "shape" -> s.shape = stringOr(p, "")
                 "geom" -> s.geom = stringOrNull(p)
                 "flip_geom" -> s.flipGeom = stringOrNull(p)
@@ -1117,7 +1127,7 @@ class DocumentCodec(
                     pointSize = s.pointSize,
                     face = FontFace.fromId(s.fontFace),
                     measurer = textMeasurer,
-                ),
+                ).also { TextFormatJson.read(it, s.rich) },
             )
             ShapeItem.KIND, ShapeItem.GLYPHS_KIND -> {
                 val c = s.connector
@@ -1156,6 +1166,8 @@ class DocumentCodec(
             highlighterAlpha = c?.highlighterAlpha ?: def.highlighterAlpha,
             highlighterInverse = c?.highlighterInverse ?: def.highlighterInverse,
             brush = Brush.fromId(c?.brush) ?: def.brush,
+            grain = c?.grain ?: def.grain,
+            grainSize = c?.grainSize ?: def.grainSize,
         )
         val stroke = Stroke(tool, config, emptyList(), s.speedScale, s.straight, s.smoothScale)
         s.audio?.takeIf { it.size >= 2 }?.let { stroke.audioClip = it[0].toInt(); stroke.audioAt = it[1].toLong() }
@@ -1361,6 +1373,8 @@ class DocumentCodec(
                 "highlighter_alpha" -> c.highlighterAlpha = doubleOrNull(p)
                 "highlighter_inverse" -> c.highlighterInverse = boolOrNull(p)
                 "brush" -> c.brush = stringOrNull(p)
+                "grain" -> c.grain = doubleOrNull(p)
+                "grain_size" -> c.grainSize = doubleOrNull(p)
                 else -> p.skipValue()
             }
         }

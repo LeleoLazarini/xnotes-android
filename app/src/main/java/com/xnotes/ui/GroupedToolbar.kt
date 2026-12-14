@@ -51,7 +51,10 @@ import com.xnotes.ui.theme.toComposeColor
 internal enum class ToolGroup(val tools: List<Tool>) {
     PENS(listOf(Tool.PEN, Tool.CALLIGRAPHY, Tool.TAPER, Tool.SPEED, Tool.DASHED, Tool.BRUSH)),
     SELECTION(listOf(Tool.LASSO, Tool.SELECT, Tool.PAN, Tool.SCREENSHOT)),
-    INSERT(listOf(Tool.SHAPE, Tool.TEXT, Tool.TEXT_BOX, Tool.MARKUP)),
+    INSERT(listOf(Tool.SHAPE, Tool.MARKUP)),
+
+    /** Typing: a text box anywhere on the page (the default), or the page's own flowing text. */
+    TEXT(listOf(Tool.TEXT_BOX, Tool.TEXT)),
 }
 
 /** The last tool used in each group, for the whole session, so switching notes keeps it. */
@@ -106,6 +109,7 @@ internal fun GroupedBarContent(
     Separator()
     CompactColors(editor, switcherIndex, setSwitcherIndex)
     Separator()
+    TextToolButton(editor, toolIcons, configForTool, setConfigForTool)
     InsertGroupButton(editor, toolIcons, configForTool, setConfigForTool, onInsertImage, onAddStickers)
     PostItButton(editor)
     StylesButton(editor, onImportTemplate)
@@ -203,7 +207,7 @@ private fun FamilyButton(
     val palette = LocalPalette.current
     Box {
         ToolbarIcon(
-            KitIcons.get(family, familyInk(editor, current)),
+            KitIcons.get(current, familyInk(editor, current)),
             stringResource(familyLabel(family)),
             active = armedHere,
             glideKey = family,
@@ -236,7 +240,7 @@ private fun FamilyButton(
                 val ink = pen.config.colorOverride?.toComposeColor() ?: palette.textDim.toComposeColor()
                 DropdownMenuItem(
                     text = { Text(pen.name, color = (if (on) palette.selectionForeground else palette.text).toComposeColor()) },
-                    leadingIcon = { Icon(KitIcons.get(family, familyInk(editor, pen)), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(26.dp)) },
+                    leadingIcon = { Icon(KitIcons.get(pen, familyInk(editor, pen)), contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(26.dp)) },
                     trailingIcon = if (pen.builtIn) null else { {
                         Icon(
                             XnotesIcons.close,
@@ -586,5 +590,57 @@ private fun MoreMenu(editor: Editor, onRename: () -> Unit, onToggleFullscreen: (
             MorePopup.JUMP -> PageJumpPopup(editor) { popup = null }
             null -> Unit
         }
+    }
+}
+
+/**
+ * Text, on the bar itself rather than inside Insert: a tap arms the text box (tap the page, or
+ * just start typing on a keyboard); tapping it again offers the page's own flowing text and the
+ * text settings.
+ */
+@Composable
+private fun TextToolButton(
+    editor: Editor,
+    toolIcons: Map<Tool, ImageVector>,
+    configForTool: Tool?,
+    setConfigForTool: (Tool?) -> Unit,
+) {
+    val group = ToolGroup.TEXT
+    val armed = editor.tool.takeIf { it in group.tools }
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        ToolbarIcon(
+            (armed ?: Tool.TEXT_BOX).let { toolIcons[it] } ?: XnotesIcons.textBox,
+            stringResource(R.string.tool_text_button),
+            active = armed != null,
+            glideKey = group,
+            hint = if (armed != null) stringResource(R.string.tip_tap_for_group) else null,
+            grouped = true,
+        ) {
+            if (armed == null) {
+                editor.selectTool(Tool.TEXT_BOX)
+                setConfigForTool(null)
+            } else {
+                menuOpen = true
+            }
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            GroupMenuItem(stringResource(R.string.tool_text_box), toolIcons[Tool.TEXT_BOX], active = armed == Tool.TEXT_BOX) {
+                menuOpen = false
+                editor.selectTool(Tool.TEXT_BOX)
+                setConfigForTool(null)
+            }
+            GroupMenuItem(stringResource(R.string.page_text), toolIcons[Tool.TEXT], active = armed == Tool.TEXT) {
+                menuOpen = false
+                editor.selectTool(Tool.TEXT)
+                setConfigForTool(null)
+            }
+            MenuDivider()
+            GroupMenuItem(stringResource(R.string.text_settings), XnotesIcons.sliders) {
+                menuOpen = false
+                setConfigForTool(Tool.TEXT)
+            }
+        }
+        if (configForTool == Tool.TEXT) ToolConfigFor(editor, Tool.TEXT) { setConfigForTool(null) }
     }
 }

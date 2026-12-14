@@ -385,6 +385,8 @@ data class Settings(
             .put("fill_area", c.fillArea)
             .put("tilt_shade", c.tiltShade)
             .put("ink_pool", c.inkPool)
+            .put("grain", c.grain)
+            .put("grain_size", c.grainSize)
             .put("markup_mode", c.markupMode.id)
             .put("markup_intensity", c.markupIntensity)
             .put("rgba", rgbaArr(c.rgba))
@@ -420,6 +422,8 @@ data class Settings(
                 fillArea = o.optBoolean("fill_area", d.fillArea),
                 tiltShade = o.optBoolean("tilt_shade", d.tiltShade),
                 inkPool = o.optDouble("ink_pool", d.inkPool),
+                grain = o.optDouble("grain", d.grain),
+                grainSize = o.optDouble("grain_size", d.grainSize),
                 markupMode = if (o.has("markup_mode")) MarkupMode.fromId(o.optString("markup_mode")) else d.markupMode,
                 markupIntensity = o.optDouble("markup_intensity", d.markupIntensity)
                     .coerceIn(ToolConfig.MARKUP_INTENSITY_MIN, 1.0),

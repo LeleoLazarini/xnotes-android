@@ -3,6 +3,7 @@ package com.xnotes.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -55,7 +56,8 @@ fun TextStyleBar(editor: TextEditHost) {
     // The bar wraps its content so a long font name never clips the trailing controls;
     // its width is known only after layout, so centre by an estimate then the measured value.
     var measuredWidthPx by remember { mutableStateOf<Float?>(null) }
-    val estWidth = if (bar.editing) 240.dp else 196.dp
+    val estWidth = if (bar.box != null) 720.dp else if (bar.editing) 240.dp else 196.dp
+    val maxWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 16).dp
     val barHeightPx = with(density) { 44.dp.toPx() }
     val barWidthPx = measuredWidthPx ?: with(density) { estWidth.toPx() }
     val gapPx = with(density) { 8.dp.toPx() }
@@ -66,7 +68,9 @@ fun TextStyleBar(editor: TextEditHost) {
 
     val rect = bar.rect
     val centerX = ((rect.left + rect.right) / 2.0).toFloat()
-    val xPx = (centerX - barWidthPx / 2f).coerceAtLeast(minX)
+    val screenPx = with(density) { maxWidth.toPx() }
+    // Kept on screen at both ends: the full bar is wide, and a box near the right edge would push it off.
+    val xPx = (centerX - barWidthPx / 2f).coerceAtMost(screenPx - barWidthPx).coerceAtLeast(minX)
     val above = rect.top.toFloat() - barHeightPx - gapPx - stackPx
     val yPx = if (above > 0f) above else rect.bottom.toFloat() + gapPx + stackPx
 
@@ -79,10 +83,12 @@ fun TextStyleBar(editor: TextEditHost) {
             modifier = Modifier
                 .offset(xDp, yDp)
                 .height(44.dp)
+                .widthIn(max = maxWidth)
                 .onSizeChanged { measuredWidthPx = it.width.toFloat() }
                 .clip(MaterialTheme.shapes.medium)
                 .background(palette.menuBg.toComposeColor())
-                .border(1.dp, palette.border.toComposeColor(), MaterialTheme.shapes.medium),
+                .border(1.dp, palette.border.toComposeColor(), MaterialTheme.shapes.medium)
+                .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FacePicker(current = bar.face) { editor.setTextFace(it) }
@@ -94,6 +100,9 @@ fun TextStyleBar(editor: TextEditHost) {
                 size = bar.pointSize,
                 onDelta = { editor.setTextPointSize(bar.pointSize + it) },
             )
+            // A note's text box gets the full formatting bar; labels and canvas boxes keep font and size.
+            val box = bar.box
+            if (box != null && editor is Editor) RichTextControls(editor, box, bar.editing)
             // A commit (✓) button so an edit can be finished without tapping off the box.
             if (bar.editing) {
                 Box(

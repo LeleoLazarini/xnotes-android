@@ -10,7 +10,8 @@ import java.nio.ByteBuffer
 import java.util.Random
 
 /**
- * The paper grain the textured pens fill through, generated once per brush and coverage level.
+ * The paper grain the textured pens fill through, generated once per brush, coverage level and
+ * texture amount.
  *
  * A pencil looks like graphite because the paper is not flat: light pressure only touches the
  * peaks of its tooth, harder pressure reaches further down. So each brush has one tileable
@@ -18,12 +19,19 @@ import java.util.Random
  * top [density] share of it. Coverage is cut by rank, not by raw height, so a level covers exactly
  * the share it says whatever the field's distribution; and because every level cuts the same
  * field, a denser level covers every grain of a lighter one, which is what lets runs of different
- * pressure meet without a seam. The shader repeats in page space, so the grain is fixed to the
- * paper: going over a line again darkens it the way a real pencil does.
+ * pressure meet without a seam.
+ *
+ * Where the grain sits is the caller's: each pass of a stroke shifts it (see
+ * [AndroidRenderer.fillGrainRibbon]), so going over an area again reaches the gaps the last pass
+ * skipped and the pigment builds up to solid, the way rubbing a real pencil does. A grain fixed to
+ * the paper left the same holes under every pass, so an area could never be filled in.
  */
 internal object GrainTextures {
     private const val SIZE = 256
     private const val TONE_FLOOR = 0.55f
+
+    /** How finely the pen's texture amount is cached: 0 (smooth) .. [AMOUNT_STEPS] (full grain). */
+    private const val AMOUNT_STEPS = 10
 
     private class Spec(
         val fineCells: Int,
@@ -43,37 +51,60 @@ internal object GrainTextures {
     private fun spec(brush: Brush): Spec = when (brush) {
         // Tuned against an offline render of test strokes: the fine tooth carries the look, the
         // broad wave only breaks up the evenness, and pressure darkens the tone as well as the coverage.
-        Brush.CRAYON -> Spec(80, 24, 0.55f, 0.20f, 0.25f, 0.50f, 0.92f, 0.10f, 0.95f, 0.55f, 0xC0FFEE)
-        Brush.CHALK -> Spec(64, 16, 0.50f, 0.25f, 0.25f, 0.40f, 0.75f, 0.08f, 0.95f, 0.65f, 0xC4A1C)
-        else -> Spec(128, 32, 0.45f, 0.15f, 0.40f, 0.30f, 0.95f, 0.22f, 0.85f, 0.40f, 0x9E9C11)
+        Brush.CRAYON -> Spec(80, 24, 0.55f, 0.20f, 0.25f, 0.50f, 0.94f, 0.10f, 0.95f, 0.55f, 0xC0FFEE)
+        Brush.CHALK -> Spec(64, 16, 0.50f, 0.25f, 0.25f, 0.40f, 0.85f, 0.08f, 0.95f, 0.65f, 0xC4A1C)
+        Brush.CHARCOAL -> Spec(48, 12, 0.45f, 0.35f, 0.20f, 0.30f, 0.92f, 0.10f, 0.98f, 0.80f, 0xCA4B0)
+        Brush.PASTEL -> Spec(72, 20, 0.50f, 0.20f, 0.30f, 0.50f, 0.93f, 0.12f, 0.95f, 0.60f, 0x9A57E1)
+        Brush.LEAD -> Spec(160, 40, 0.40f, 0.10f, 0.50f, 0.45f, 0.97f, 0.25f, 0.90f, 0.30f, 0x1EAD)
+        else -> Spec(128, 32, 0.45f, 0.15f, 0.40f, 0.30f, 0.97f, 0.22f, 0.85f, 0.40f, 0x9E9C11)
     }
 
     private val ranks = HashMap<Brush, FloatArray>()
-    private val shaders = HashMap<Int, BitmapShader>()
+    private val bitmaps = HashMap<Int, Bitmap>()
 
-    fun shader(brush: Brush, level: Int): BitmapShader = synchronized(shaders) {
+    /** The side of one grain tile on the page, in page px, at [size] coarseness. */
+    fun tilePx(brush: Brush, size: Double): Float = SIZE * spec(brush).texel * size.toFloat()
+
+    /**
+     * A shader for one run: [level] of coverage at texture [amount], the tooth scaled by [size]
+     * and shifted by ([dx], [dy]) page px. A new shader each call, so runs drawn from different
+     * threads never share a mutable local matrix; the bitmap behind it is cached.
+     */
+    fun shader(brush: Brush, level: Int, amount: Double, size: Double, dx: Float, dy: Float): BitmapShader {
         val l = level.coerceIn(0, GRAIN_LEVELS - 1)
-        shaders.getOrPut(brush.ordinal * GRAIN_LEVELS + l) { build(brush, l) }
+        val step = (amount.coerceIn(0.0, 1.0) * AMOUNT_STEPS + 0.5).toInt()
+        val bmp = synchronized(bitmaps) {
+            bitmaps.getOrPut((brush.ordinal * GRAIN_LEVELS + l) * (AMOUNT_STEPS + 1) + step) {
+                build(brush, l, step / AMOUNT_STEPS.toFloat())
+            }
+        }
+        val t = spec(brush).texel * size.toFloat()
+        return BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
+            setLocalMatrix(Matrix().apply { setScale(t, t); postTranslate(dx, dy) })
+        }
     }
 
-    private fun build(brush: Brush, level: Int): BitmapShader {
+    private fun build(brush: Brush, level: Int, amount: Float): Bitmap {
         val s = spec(brush)
-        val rank = ranks.getOrPut(brush) { rankField(s) }
-        val density = s.densityLo + (s.densityHi - s.densityLo) * level / (GRAIN_LEVELS - 1).toFloat()
-        val cut = 1f - density
+        val rank = synchronized(ranks) { ranks.getOrPut(brush) { rankField(s) } }
+        val k = level / (GRAIN_LEVELS - 1).toFloat()
+        val density = s.densityLo + (s.densityHi - s.densityLo) * k
+        // The amount pulls the cut down toward "cover everything": at 0 the pigment lies smooth
+        // and only the pressure tone is left, at 1 it is the brush's full tooth.
+        val cut = (1f - density) * amount
+        val soft = s.softness * amount
         // A light touch leaves less graphite on the grains it does reach, not only fewer grains.
-        val tone = TONE_FLOOR + (1f - TONE_FLOOR) * level / (GRAIN_LEVELS - 1).toFloat()
+        val tone = TONE_FLOOR + (1f - TONE_FLOOR) * k
         val bytes = ByteArray(SIZE * SIZE)
         for (i in bytes.indices) {
-            val a = smoothstep(cut - s.softness, cut + s.softness, rank[i]) * s.maxAlpha * tone
+            val cover = if (soft < 1e-4f) (if (rank[i] >= cut) 1f else 0f) else smoothstep(cut - soft, cut + soft, rank[i])
+            val a = cover * s.maxAlpha * tone
             bytes[i] = (a * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
         }
         val bmp = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ALPHA_8)
         bmp.copyPixelsFromBuffer(ByteBuffer.wrap(bytes))
         bmp.setHasMipMap(true)
-        return BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
-            setLocalMatrix(Matrix().apply { setScale(s.texel, s.texel) })
-        }
+        return bmp
     }
 
     /** The brush's height field, replaced by each texel's rank in it (0 = lowest, 1 = highest). */

@@ -608,6 +608,29 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     override var textBar by mutableStateOf<TextBar?>(null)
         private set
 
+    /** The open formatted text-box edit the overlay and the full text bar share, or null. */
+    override var richSession by mutableStateOf<RichEditSession?>(null)
+        private set
+    private var richItem: com.xnotes.core.model.TextItem? = null
+
+    /** A new box edit opens its session; later field refreshes of the same box keep it. */
+    private fun syncRichSession(field: EditingField) {
+        val item = controller.editingTextItem
+        if (item == null || field.spans == null) {
+            richSession = null
+            richItem = null
+            return
+        }
+        if (item === richItem) return
+        richItem = item
+        richSession = RichEditSession(item.text, item.spans) { text, spans ->
+            controller.updateEditingRich(text, spans)
+            editingField = controller.editingField()
+            refreshTextBar()
+            view.requestRender()
+        }
+    }
+
     /** Viewport rect to anchor the on-selection menu, or null when hidden. */
     var selectionMenu by mutableStateOf<com.xnotes.core.geometry.Rect?>(null)
         private set
@@ -882,8 +905,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 tableMenu = null
             }
         },
-        onTextEditStart = { field -> editingField = field; refreshTextBar() },
-        onTextEditEnd = { editingField = null; refreshTextBar() },
+        onTextEditStart = { field -> editingField = field; field?.let(::syncRichSession); refreshTextBar() },
+        onTextEditEnd = { editingField = null; richSession = null; richItem = null; refreshTextBar() },
         onSelectionMenu = { rect -> selectionMenu = rect },
         onScreenshotMenu = { rect -> screenshotMenu = rect },
         onContextMenu = { vp, content, locked -> contextMenu = ContextMenuTarget(vp.x, vp.y, content, locked) },
@@ -5780,11 +5803,122 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         controller.previousTool?.let { selectTool(it) }
     }
 
+
+    // --- text-box formatting (the full text bar) ---
+
+    /** The style the text bar shows: the edit's caret/selection style, or a selected box's shared one. */
+    fun textCharStyle(): com.xnotes.core.text.CharStyle {
+        richSession?.let { return it.current }
+        val item = controller.activeTextItem() ?: return com.xnotes.core.text.CharStyle.DEFAULT
+        val n = item.text.length
+        fun all(test: (com.xnotes.core.text.CharStyle) -> Boolean) = n > 0 && com.xnotes.core.text.RichSpans.all(item.spans, n, 0, n, test)
+        return com.xnotes.core.text.CharStyle(bold = all { it.bold }, italic = all { it.italic }, underline = all { it.underline }, strike = all { it.strike })
+    }
+
+    /** Flip bold/italic/... over the edit's selection (or arm it at the caret), or over a whole selected box. */
+    fun textToggle(test: (com.xnotes.core.text.CharStyle) -> Boolean, set: (com.xnotes.core.text.CharStyle, Boolean) -> com.xnotes.core.text.CharStyle) {
+        val r = richSession
+        if (r != null) {
+            r.toggle(test, set)
+        } else {
+            val item = controller.activeTextItem() ?: return
+            val n = item.text.length
+            val on = !(n > 0 && com.xnotes.core.text.RichSpans.all(item.spans, n, 0, n, test))
+            controller.restyleBoxChars { set(it, on) }
+        }
+        refreshTextBar()
+    }
+
+    /** Restyle the edit's selection (or arm the caret), or a whole selected box. */
+    fun textRestyle(change: (com.xnotes.core.text.CharStyle) -> com.xnotes.core.text.CharStyle) {
+        val r = richSession
+        if (r != null) r.restyle(change) else controller.restyleBoxChars(change)
+        refreshTextBar()
+    }
+
+    /** Colour the selected characters, or (no selection) the box's text as a whole. */
+    fun setTextColour(c: Rgba) {
+        val r = richSession
+        if (r != null && !r.value.selection.collapsed) {
+            r.restyle { it.copy(color = c) }
+        } else {
+            controller.setTextColor(c)
+            // Characters coloured on their own would keep their colour: a whole-box colour clears them.
+            if (r == null) controller.restyleBoxChars { it.copy(color = null) }
+        }
+        refreshTextBar()
+    }
+
+    fun setTextList(kind: LineList) {
+        richSession?.setList(kind)
+        refreshTextBar()
+    }
+
+    fun setTextAlign(a: com.xnotes.core.text.ParaAlign) {
+        controller.setTextAlign(a)
+        refreshTextBar()
+    }
+
+    fun setTextLineSpacing(s: Double) {
+        controller.setTextLineSpacing(s)
+        refreshTextBar()
+    }
+
+    fun setTextFill(c: Rgba?) {
+        controller.setTextFill(c)
+        refreshTextBar()
+    }
+
+    fun setTextBorder(c: Rgba?) {
+        controller.setTextBorder(c)
+        refreshTextBar()
+    }
+
+    /**
+     * A key typed on a hardware keyboard with nothing open for typing starts a text box on the
+     * page in view and puts the character in it: the keyboard writes, as it would anywhere else.
+     */
+    private fun startTypingFromKey(e: android.view.KeyEvent): Boolean {
+        if (e.isCtrlPressed || e.isAltPressed || e.isMetaPressed) return false
+        if (controller.tool == Tool.TEXT) return false // the page-text tool places its own caret
+        val ch = e.unicodeChar
+        if (ch == 0 || Character.isISOControl(ch) || Character.isWhitespace(ch)) return false
+        if (state.viewportW <= 0 || state.viewportH <= 0) return false
+        val probe = state.viewportToContent(Pt(state.viewportW * 0.10, state.viewportH * 0.16))
+        val (pi, local0) = state.pagePointAt(probe)
+            ?: state.pagePointAt(state.viewportToContent(Pt(state.viewportW * 0.5, state.viewportH * 0.4)))
+            ?: return false
+        val page = state.document.pages.getOrNull(pi) ?: return false
+        var local = Pt(local0.x.coerceAtLeast(24.0), local0.y.coerceAtLeast(24.0))
+        // Below any box already there, so a new one never lands on top of typed text.
+        var moved = true
+        while (moved) {
+            moved = false
+            for (it in page.items) {
+                if (it !is com.xnotes.core.model.TextItem) continue
+                val b = it.paintBounds()
+                if (local.y >= b.top - 4 && local.y <= b.bottom + 4 && local.x <= b.right && local.x + 200 >= b.left) {
+                    local = Pt(local.x, b.bottom + 16.0)
+                    moved = true
+                }
+            }
+        }
+        controller.startTypingAt(pi, local, String(Character.toChars(ch)))
+        return true
+    }
     fun pickColor(index: Int) {
         activeColorIndex = index
         // pickInk also recolours the active text box (editing or selected), so the 5 toolbar
         // swatches double as the text colour control.
-        controller.pickInk(toolbarColors[index.coerceIn(0, toolbarColors.lastIndex)])
+        val ink = toolbarColors[index.coerceIn(0, toolbarColors.lastIndex)]
+        // While typing with characters selected, the swatch colours just those characters.
+        val r = richSession
+        if (r != null && !r.value.selection.collapsed) {
+            controller.inkColor = ink
+            r.restyle { it.copy(color = ink) }
+        } else {
+            controller.pickInk(ink)
+        }
         refreshTextBar()
     }
 
@@ -7471,6 +7605,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (e.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) { escape(); return true }
             return false
         }
+        // Typing on a hardware keyboard with no box open starts one: letters write, they never switch tools.
+        if (startTypingFromKey(e)) return true
         val ctrl = e.isCtrlPressed
         val shift = e.isShiftPressed
         when {
@@ -7497,14 +7633,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             e.keyCode == android.view.KeyEvent.KEYCODE_PAGE_UP -> prevPage()
             e.keyCode == android.view.KeyEvent.KEYCODE_PAGE_DOWN -> nextPage()
             e.keyCode == android.view.KeyEvent.KEYCODE_F11 -> keyActions.fullscreen()
-            e.keyCode == android.view.KeyEvent.KEYCODE_P -> selectTool(Tool.PEN)
-            e.keyCode == android.view.KeyEvent.KEYCODE_C -> selectTool(Tool.CALLIGRAPHY)
-            e.keyCode == android.view.KeyEvent.KEYCODE_H -> selectTool(Tool.HIGHLIGHTER)
-            e.keyCode == android.view.KeyEvent.KEYCODE_E -> selectTool(Tool.ERASER)
-            e.keyCode == android.view.KeyEvent.KEYCODE_V -> selectTool(Tool.SELECT)
-            e.keyCode == android.view.KeyEvent.KEYCODE_L -> selectTool(Tool.LASSO)
-            e.keyCode == android.view.KeyEvent.KEYCODE_S -> selectTool(Tool.SHAPE)
-            e.keyCode == android.view.KeyEvent.KEYCODE_T -> selectTool(Tool.TEXT)
             else -> return false
         }
         return true

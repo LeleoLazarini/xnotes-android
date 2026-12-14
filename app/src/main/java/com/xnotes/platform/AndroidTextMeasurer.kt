@@ -19,6 +19,11 @@ class AndroidTextMeasurer : TextMeasurer {
         return Rect(0.0, 0.0, wrapWidth, layout.height.toDouble())
     }
 
+    override fun measureRich(text: String, font: FontSpec, wrapWidth: Double, rich: com.xnotes.core.text.RichFormat): Rect {
+        val layout = AndroidText.richLayout(text, wrapWidth.toInt(), font, 0xFF000000.toInt(), rich)
+        return Rect(0.0, 0.0, wrapWidth, layout.height.toDouble())
+    }
+
     override fun lineHeight(font: FontSpec): Double = AndroidText.lineHeight(font)
 
     override fun metrics(font: FontSpec): LineMetrics {

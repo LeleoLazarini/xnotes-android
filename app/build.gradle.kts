@@ -30,7 +30,8 @@ android {
         versionCode = 1000 + (runCatching { providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt() }.getOrDefault(0))
         versionName = "0.9.2"
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            // The tablet is arm64; -PxnotesAbis=x86_64 builds for an emulator on a PC.
+            abiFilters += (providers.gradleProperty("xnotesAbis").orNull?.split(",") ?: listOf("arm64-v8a"))
         }
         externalNativeBuild {
             cmake {

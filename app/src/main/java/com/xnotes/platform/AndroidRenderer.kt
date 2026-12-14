@@ -163,24 +163,105 @@ class AndroidRenderer(private val canvas: Canvas) : Renderer {
         canvas.drawPath(ribbonPath(centers, radii, from, count), fillPaint)
     }
 
-    // Each run of equal coverage is its own ribbon filled through that level's grain. The runs
-    // share their boundary point, and the levels nest (a denser level covers every grain of a
-    // lighter one), so where two runs overlap the ink is just the denser grain: no seams.
-    override fun fillGrainRibbon(centers: FloatArray, radii: FloatArray, from: Int, count: Int, color: Rgba, grain: Brush, levels: ByteArray) {
+    // A stroke is cut into passes, a new one wherever the hand turns back (a scribble's every
+    // stroke) or has gone a full turn round (a circular scribble), and each pass is its own layer
+    // with the grain shifted. A single ribbon path covers its own overlaps only once, so a scribble
+    // over an area never darkened and kept the same holes; drawn as passes, every pass over the
+    // same spot lays more pigment into the gaps the last one skipped, and the area fills in.
+    // Inside one pass, each run of equal coverage is its own ribbon filled through that level's
+    // grain at the same shift. The runs share their boundary point, and the levels nest (a denser
+    // level covers every grain of a lighter one), so where two runs overlap the ink is just the
+    // denser grain: no seams.
+    override fun fillGrainRibbon(
+        centers: FloatArray,
+        radii: FloatArray,
+        from: Int,
+        count: Int,
+        color: Rgba,
+        grain: Brush,
+        levels: ByteArray,
+        seed: Long,
+        amount: Double,
+        size: Double,
+    ) {
         if (count <= 0) return
         val end = from + count
+        val passes = grainPasses(centers, end)
+        val tile = GrainTextures.tilePx(grain, size)
         grainPaint.color = color.toArgb()
         var a = from
         while (a < end) {
             val level = levels[a].toInt()
+            val pass = passes[a]
             var b = a
-            while (b + 1 < end && levels[b + 1].toInt() == level) b++
-            val runEnd = minOf(b + 2, end) // one point past the run, so neighbouring runs overlap
-            grainPaint.shader = GrainTextures.shader(grain, level)
-            canvas.drawPath(ribbonPath(centers, radii, a, runEnd - a), grainPaint)
+            while (b + 1 < end && levels[b + 1].toInt() == level && passes[b + 1] == pass) b++
+            // One point past the run, so neighbouring runs of the same pass overlap; a new pass
+            // starts back at the turning point, so the line has no gap there.
+            val runEnd = if (b + 1 < end && passes[b + 1] == pass) minOf(b + 2, end) else b + 1
+            val runStart = if (a > 0 && passes[a - 1] != pass) a - 1 else a
+            val h = mix(seed + pass * -0x61c8864680b583ebL)
+            val dx = ((h ushr 40) and 0xFFFF).toFloat() / 65536f * tile
+            val dy = ((h ushr 16) and 0xFFFF).toFloat() / 65536f * tile
+            grainPaint.shader = GrainTextures.shader(grain, level, amount, size, dx, dy)
+            canvas.drawPath(ribbonPath(centers, radii, runStart, runEnd - runStart), grainPaint)
             a = b + 1
         }
         grainPaint.shader = null
+    }
+
+    /**
+     * Which pass of the stroke each of the first [end] points belongs to. The heading is followed
+     * smoothed, so the jitter of a slow line never counts as a turn: a pass ends when the line
+     * heads back against it, or once it has turned a full circle.
+     */
+    private fun grainPasses(centers: FloatArray, end: Int): IntArray {
+        val out = IntArray(end)
+        var pass = 0
+        var hx = 0f
+        var hy = 0f
+        var turned = 0f
+        for (i in 1 until end) {
+            val dx = centers[2 * i] - centers[2 * i - 2]
+            val dy = centers[2 * i + 1] - centers[2 * i - 1]
+            val len = kotlin.math.hypot(dx, dy)
+            if (len > 1e-3f) {
+                val ux = dx / len
+                val uy = dy / len
+                if (hx == 0f && hy == 0f) {
+                    hx = ux
+                    hy = uy
+                } else {
+                    val dot = ux * hx + uy * hy
+                    if (dot < PASS_REVERSAL) {
+                        pass++
+                        hx = ux
+                        hy = uy
+                        turned = 0f
+                    } else {
+                        turned += kotlin.math.atan2(hx * uy - hy * ux, dot)
+                        if (kotlin.math.abs(turned) > PASS_FULL_TURN) {
+                            pass++
+                            turned = 0f
+                        }
+                        val nx = hx * (1f - HEADING_FOLLOW) + ux * HEADING_FOLLOW
+                        val ny = hy * (1f - HEADING_FOLLOW) + uy * HEADING_FOLLOW
+                        val nl = kotlin.math.hypot(nx, ny).coerceAtLeast(1e-6f)
+                        hx = nx / nl
+                        hy = ny / nl
+                    }
+                }
+            }
+            out[i] = pass
+        }
+        return out
+    }
+
+    /** SplitMix64's finaliser: a well-spread hash of a pass's seed. */
+    private fun mix(z0: Long): Long {
+        var z = z0
+        z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+        z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+        return z xor (z ushr 31)
     }
 
     override fun fillDots(xy: FloatArray, radii: FloatArray, n: Int, color: Rgba) {
@@ -429,6 +510,15 @@ class AndroidRenderer(private val canvas: Canvas) : Renderer {
         canvas.restore()
     }
 
+    override fun drawRichText(text: String, rect: Rect, font: FontSpec, color: Rgba, rich: com.xnotes.core.text.RichFormat) {
+        if (text.isEmpty()) return
+        val layout = AndroidText.richLayout(text, rect.w.toInt(), font, color.toArgb(), rich)
+        canvas.save()
+        canvas.translate(rect.left.toFloat(), rect.top.toFloat())
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
     override fun drawTextTurned(text: String, rect: Rect, font: FontSpec, color: Rgba, flags: TextFlags, angle: Double) {
         if (angle == 0.0) return drawText(text, rect, font, color, flags)
         canvas.save()
@@ -526,5 +616,14 @@ class AndroidRenderer(private val canvas: Canvas) : Renderer {
     companion object {
         /** Long-edge cap (device px) for an on-screen image decode, so extreme zoom can't OOM. */
         private const val DECODE_CAP_PX = 4096
+
+        /** Grain passes: a heading this far back against the smoothed one (cosine) starts a new pass. */
+        private const val PASS_REVERSAL = -0.3f
+
+        /** Grain passes: radians a line turns round before a circular scribble starts a new pass. */
+        private const val PASS_FULL_TURN = 5.5f
+
+        /** Grain passes: how fast the smoothed heading follows the line, per point. */
+        private const val HEADING_FOLLOW = 0.35f
     }
 }

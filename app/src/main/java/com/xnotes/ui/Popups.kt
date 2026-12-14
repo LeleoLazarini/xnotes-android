@@ -104,6 +104,8 @@ fun ToolConfigPopup(editor: ToolPopupHost, tool: Tool, onDismiss: () -> Unit) {
     var stabilizer by remember { mutableStateOf((base.stabilizer * 100).toFloat()) }
     var curve by remember { mutableStateOf((base.pressureCurve * 100).toFloat()) }
     var fillArea by remember { mutableStateOf(base.fillArea) }
+    var grainAmount by remember { mutableStateOf((base.grain * 100).toFloat()) }
+    var grainSize by remember { mutableStateOf((base.grainSize * 100).toFloat()) }
 
     fun emit() {
         val m = ToolConversions.sensitivityToMinFactor(sensitivity.toDouble())
@@ -133,6 +135,8 @@ fun ToolConfigPopup(editor: ToolPopupHost, tool: Tool, onDismiss: () -> Unit) {
                 stabilizer = stabilizer / 100.0,
                 pressureCurve = curve / 100.0,
                 fillArea = fillArea,
+                grain = grainAmount / 100.0,
+                grainSize = grainSize / 100.0,
             ),
         )
     }
@@ -168,7 +172,10 @@ fun ToolConfigPopup(editor: ToolPopupHost, tool: Tool, onDismiss: () -> Unit) {
             val family = com.xnotes.core.tools.PenFamily.of(tool, base.copy(brush = brush))
             val penName = fullEditor?.activePen()?.name ?: stringResource(tool.labelRes)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (tool.isStroke) Icon(KitIcons.get(family, ink.toComposeColor()), null, tint = Color.Unspecified, modifier = Modifier.size(34.dp))
+                if (tool.isStroke) {
+                    val look = fullEditor?.activePen()?.let { PenLook.of(it) } ?: PenLook.of(tool, base.copy(brush = brush), family)
+                    Icon(KitIcons.get(look, ink.toComposeColor()), null, tint = Color.Unspecified, modifier = Modifier.size(34.dp))
+                }
                 Spacer(Modifier.size(10.dp))
                 Column {
                     Text(penName, color = palette.text.toComposeColor(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -237,6 +244,9 @@ fun ToolConfigPopup(editor: ToolPopupHost, tool: Tool, onDismiss: () -> Unit) {
                             com.xnotes.core.tools.Brush.PENCIL to R.string.brush_pencil,
                             com.xnotes.core.tools.Brush.CRAYON to R.string.brush_crayon,
                             com.xnotes.core.tools.Brush.CHALK to R.string.brush_chalk,
+                            com.xnotes.core.tools.Brush.LEAD to R.string.brush_lead,
+                            com.xnotes.core.tools.Brush.CHARCOAL to R.string.brush_charcoal,
+                            com.xnotes.core.tools.Brush.PASTEL to R.string.brush_pastel,
                             com.xnotes.core.tools.Brush.WATERCOLOR to R.string.brush_watercolor,
                             com.xnotes.core.tools.Brush.SPRAY to R.string.brush_spray,
                             com.xnotes.core.tools.Brush.RAINBOW to R.string.brush_rainbow,
@@ -247,6 +257,12 @@ fun ToolConfigPopup(editor: ToolPopupHost, tool: Tool, onDismiss: () -> Unit) {
                             com.xnotes.core.tools.Brush.STAMP_DOTS to R.string.brush_dots,
                             com.xnotes.core.tools.Brush.STAMP_HATCH to R.string.brush_hatch,
                         ).forEach { (b, label) -> ModeChip(stringResource(label), brush == b) { brush = b; emitAll() } }
+                    }
+                    // How much paper tooth shows, and how coarse it is: 0 lays the pigment smooth.
+                    if (brush.grain) {
+                        Spacer(Modifier.size(6.dp))
+                        SliderRow(stringResource(R.string.caption_grain_amount), grainAmount, 0f..100f) { grainAmount = it; emitAll() }
+                        SliderRow(stringResource(R.string.caption_grain_size), grainSize, 50f..250f) { grainSize = it; emitAll() }
                     }
                 }
             }

@@ -154,6 +154,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        preferHighestRefreshRate()
         com.xnotes.ui.CrashReport.install(this)
         // After a crash, show what broke instead of walking into it again.
         com.xnotes.ui.CrashReport.pending(this)?.let { report ->
@@ -1768,3 +1769,21 @@ private fun displayNameOf(resolver: android.content.ContentResolver, uri: Uri): 
 
 /** The launcher shortcut's action: make a note and open it. */
 private const val ACTION_QUICK_NOTE = "com.xnotes.action.QUICK_NOTE"
+
+/**
+ * Ask the display for its fastest mode at the current resolution (120 Hz on the Redmi Pad 2), so
+ * drawing, scrolling and Home's animations run at the panel's full rate instead of the 60 Hz some
+ * systems hand apps by default.
+ */
+private fun android.app.Activity.preferHighestRefreshRate() {
+    @Suppress("DEPRECATION")
+    val display = (if (android.os.Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay) ?: return
+    val current = display.mode
+    val best = display.supportedModes
+        .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+        .maxByOrNull { it.refreshRate } ?: return
+    val attrs = window.attributes
+    attrs.preferredDisplayModeId = best.modeId
+    attrs.preferredRefreshRate = best.refreshRate
+    window.attributes = attrs
+}

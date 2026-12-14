@@ -104,8 +104,13 @@ data class ToolConfig(
     val tiltShade: Boolean = false,
     /** Fountain ink that pools where the nib lands and lifts, in [0, 1]. */
     val inkPool: Double = 0.0,
+    /** Grain brushes: how much paper tooth shows, in [0, 1]. 0 lays the pigment smooth, 1 is the full grain. */
+    val grain: Double = DEFAULT_GRAIN,
+    /** Grain brushes: how coarse the paper tooth is, as a factor of the brush's own (0.5 fine .. 2.5 coarse). */
+    val grainSize: Double = 1.0,
 ) {
     companion object {
+        const val DEFAULT_GRAIN = 0.7
         const val DEFAULT_MARKUP_INTENSITY = 0.5
         const val MARKUP_INTENSITY_MIN = 0.1
     }

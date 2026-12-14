@@ -107,6 +107,11 @@ data class EditingField(
     val rotation: Double = 0.0,
     /** Every line centred, as a shape's label sets. */
     val centred: Boolean = false,
+    /** A text box's formatting (null for a label): the overlay edits it alongside the text. */
+    val spans: List<com.xnotes.core.text.TextSpan>? = null,
+    val align: com.xnotes.core.text.ParaAlign = com.xnotes.core.text.ParaAlign.LEFT,
+    val lineSpacing: Double = 1.0,
+    val fill: Rgba? = null,
 ) {
     /** The field's on-screen bounding box, turned corners and all. */
     fun screenBounds(): Rect {
@@ -126,7 +131,31 @@ data class TextBar(
     val pointSize: Double,
     /** True while the keyboard field is up (vs the box merely being selected). */
     val editing: Boolean,
+    /** The box's whole-box formatting, for the full bar; null when the target is a label. */
+    val box: BoxLook? = null,
 )
+
+/** What the full text bar shows for a text box as a whole. */
+data class BoxLook(
+    val rgba: Rgba,
+    val align: com.xnotes.core.text.ParaAlign,
+    val lineSpacing: Double,
+    val fill: Rgba?,
+    val border: Rgba?,
+    /** The style every character shares (for a merely selected box: bold if all of it is bold...). */
+    val allBold: Boolean,
+    val allItalic: Boolean,
+    val allUnderline: Boolean,
+    val allStrike: Boolean,
+) {
+    companion object {
+        fun of(t: TextItem): BoxLook {
+            fun all(test: (com.xnotes.core.text.CharStyle) -> Boolean) =
+                t.text.isNotEmpty() && com.xnotes.core.text.RichSpans.all(t.spans, t.text.length, 0, t.text.length, test)
+            return BoxLook(t.rgba, t.align, t.lineSpacing, t.fill, t.border, all { it.bold }, all { it.italic }, all { it.underline }, all { it.strike })
+        }
+    }
+}
 
 /**
  * Drives editing from pointer input (spec 06): drawing, the object eraser,
@@ -465,11 +494,17 @@ class InteractionController(
     private var editingText: TextItem? = null
     private var editingIsNew = false
     private var editingOldText = ""
+    private var editingOldSpans: List<com.xnotes.core.text.TextSpan> = emptyList()
+    // The edited box's whole look when the edit began: restyles while typing land in the commit's one undo step.
+    private var editingOldLook: com.xnotes.core.model.TextBoxLook? = null
     private var editingPageIndex = -1
     val editingItem: TextItem? get() = editingText
 
     /** True while a text box or a shape's label is open in the overlay. */
     val isEditingText: Boolean get() = editingText != null || editingLabel != null
+
+    /** The text box open for typing (not a label), or null. */
+    val editingTextItem: TextItem? get() = editingText
 
     /** True while a shape's label is open in the overlay. */
     val isEditingLabel: Boolean get() = editingLabel != null
@@ -492,9 +527,9 @@ class InteractionController(
     private var lastTapSelected: Set<CanvasItem> = emptySet()
 
     /** The style new text boxes are created with; mirrors the active box while one is open. */
-    var textFace: FontFace = TextItem.DEFAULT_FACE
+    var textFace: FontFace = FontFace.SANS
         private set
-    var textPointSize: Double = TextItem.DEFAULT_POINT_SIZE
+    var textPointSize: Double = NEW_TEXT_POINT_SIZE
         private set
 
     // TEXT DRAG-CREATE (drag a rectangle to size a new box; a tap makes a default one)
@@ -556,7 +591,9 @@ class InteractionController(
         if (t == Tool.ERASER) toolBeforeEraser = tool
         if (t == Tool.SELECT) toolBeforeSelect = tool
         if (t == Tool.SCREENSHOT) toolBeforeScreenshot = tool
-        if (t == Tool.TEXT_BOX) toolBeforeText = tool
+        // Text chosen on the toolbar stays armed until he picks another tool; only typing that started
+        // a box from the keyboard (startTypingAt) hands the pen back when the box is done.
+        if (t == Tool.TEXT_BOX) toolBeforeText = null
         commitTextEdit()
         if (t != Tool.TEXT) flowText?.endSession()
         abortGesture()
@@ -2650,6 +2687,8 @@ class InteractionController(
         editingText = item
         editingIsNew = isNew
         editingOldText = item.text
+        editingOldSpans = item.spans
+        editingOldLook = com.xnotes.core.model.TextBoxLook.of(item)
         editingPageIndex = pi
         // The style bar / next new box follow the box being edited.
         textFace = item.face
@@ -2704,6 +2743,10 @@ class InteractionController(
             rgba = item.rgba,
             text = item.text,
             rotation = state.rotationDeg.toDouble(),
+            spans = item.spans,
+            align = item.align,
+            lineSpacing = item.lineSpacing,
+            fill = item.fill,
         )
     }
 
@@ -2733,14 +2776,15 @@ class InteractionController(
                 history.push(EraseItems(listOf(page to item)))
                 state.document.dirty = true
                 onContentChanged()
-            } else if (item.text != editingOldText) {
+            } else if (item.text != editingOldText || item.spans != editingOldSpans || editingOldLook != com.xnotes.core.model.TextBoxLook.of(item)) {
                 // A box that grew or shrank takes the connectors glued to it along.
                 val present = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<CanvasItem, Boolean>()).apply { addAll(page.items) }
                 val follow = GlueFollow.of(listOf(item), page.items, { it in present }, rigid = false, pin = false)
                 val was = follow.items.map { it.paintBounds() }
                 follow.follow(Affine.IDENTITY)
                 val joined = if (follow.isEmpty) null else TransformItems(follow.items, follow.startSnapshots, follow.items.map { it.snapshotGeometry() })
-                val cmds = listOfNotNull(EditText(item, editingOldText, item.text), joined)
+                val restyled = editingOldLook?.takeIf { it != com.xnotes.core.model.TextBoxLook.of(item) }?.let { com.xnotes.core.history.RestyleTextBox(item, it, com.xnotes.core.model.TextBoxLook.of(item)) }
+                val cmds = listOfNotNull(EditText(item, editingOldText, item.text, editingOldSpans, item.spans), restyled, joined)
                 history.push(cmds.singleOrNull() ?: CompositeCommand(cmds))
                 for ((i, c) in follow.items.withIndex()) repairRegion(page, was[i].union(c.paintBounds()))
                 state.document.dirty = true
@@ -2791,14 +2835,56 @@ class InteractionController(
         val editing = editingText
         if (editing != null) {
             val f = editingField() ?: return null
-            return TextBar(Rect(f.x, f.y, f.width * f.zoom, f.height * f.zoom), editing.face, editing.pointSize, editing = true)
+            return TextBar(Rect(f.x, f.y, f.width * f.zoom, f.height * f.zoom), editing.face, editing.pointSize, editing = true, box = BoxLook.of(editing))
         }
         if (mode != PointerMode.IDLE) return null
         val sel = selection.singleOrNull()?.item as? TextItem ?: return null
         val rect = selectionBoundsViewport() ?: return null
-        return TextBar(rect, sel.face, sel.pointSize, editing = false)
+        return TextBar(rect, sel.face, sel.pointSize, editing = false, box = BoxLook.of(sel))
     }
 
+
+    // --- text-box formatting (the full text bar) ---
+
+    /** The edited box's formatting changed in the overlay (typing carried it, or a style was applied). */
+    fun updateEditingRich(text: String, spans: List<com.xnotes.core.text.TextSpan>) {
+        val item = editingText ?: return
+        item.text = text
+        item.spans = spans
+    }
+
+    /** Restyle every character of the active (selected, not edited) box: one undo step. */
+    fun restyleBoxChars(change: (com.xnotes.core.text.CharStyle) -> com.xnotes.core.text.CharStyle) =
+        restyleActive { it.spans = com.xnotes.core.text.RichSpans.restyle(it.spans, it.text.length, 0, it.text.length, change) }
+
+    fun setTextAlign(a: com.xnotes.core.text.ParaAlign) = restyleActive { it.align = a }
+
+    fun setTextLineSpacing(s: Double) = restyleActive { it.lineSpacing = s.coerceIn(0.8, 3.0) }
+
+    fun setTextFill(c: Rgba?) = restyleActive { it.fill = c }
+
+    fun setTextBorder(c: Rgba?) = restyleActive { it.border = c }
+
+    /** Recolour the active box's base text (the colour of every character without its own). */
+    fun setTextColor(c: Rgba) = restyleActive { it.rgba = c }
+
+    /**
+     * Start a new text box on page [pi] at [pos] holding [initial] (the first key typed with no box
+     * open), and open it for editing with the caret after it.
+     */
+    fun startTypingAt(pi: Int, pos: Pt, initial: String) {
+        if (editingText != null || editingLabel != null) return
+        val page = state.document.pages.getOrNull(pi) ?: return
+        val pageRight = state.footprint(page).right
+        val item = newTextItem(pos, defaultTextWidth(pageRight, pos.x).coerceAtLeast(240.0), 0.0)
+        item.text = initial
+        val before = tool
+        if (tool != Tool.TEXT_BOX) {
+            setTool(Tool.TEXT_BOX)
+            toolBeforeText = before
+        }
+        startEditing(item, pi, isNew = true)
+    }
     fun setTextFace(face: FontFace) {
         textFace = face
         if (restyleLabel { it.copy(face = face) }) return
@@ -3236,10 +3322,10 @@ class InteractionController(
     private inline fun restyleActive(mutate: (TextItem) -> Unit) {
         val item = activeTextItem() ?: return
         val isDraft = item === editingText && editingIsNew
-        val old = TextStyle.of(item)
+        val old = com.xnotes.core.model.TextBoxLook.of(item)
         mutate(item)
-        if (!isDraft && TextStyle.of(item) != old) {
-            history.push(RestyleText(item, old, TextStyle.of(item)))
+        if (!isDraft && item !== editingText && com.xnotes.core.model.TextBoxLook.of(item) != old) {
+            history.push(com.xnotes.core.history.RestyleTextBox(item, old, com.xnotes.core.model.TextBoxLook.of(item)))
             state.document.dirty = true
             onContentChanged()
         }
@@ -4709,6 +4795,8 @@ class InteractionController(
 
         /** Text point-size clamp for the style bar. */
         const val TEXT_MIN_PT = 6.0
+        /** New boxes start at a comfortable reading size in a plain sans face. */
+        const val NEW_TEXT_POINT_SIZE = 16.0
         const val TEXT_MAX_PT = 96.0
         const val LONG_PRESS_MS = 450L
         const val LONG_PRESS_SLOP = 6.0

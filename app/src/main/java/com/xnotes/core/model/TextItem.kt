@@ -37,16 +37,58 @@ class TextItem(
     /** Placed by the agenda from the tablet's calendar; replaced on each refresh. */
     var fromCalendar = false
 
+    /** Character formatting: bold, italic, colour, highlight, size and font per stretch of [text]. */
+    var spans: List<com.xnotes.core.text.TextSpan> = emptyList()
+
+    var align: com.xnotes.core.text.ParaAlign = com.xnotes.core.text.ParaAlign.LEFT
+
+    /** Line height as a multiple of the font's own (1.0 = as the font sets it). */
+    var lineSpacing: Double = 1.0
+
+    /** The box's background, or null for none (the page shows through). */
+    var fill: Rgba? = null
+
+    /** The box's outline, or null for none. */
+    var border: Rgba? = null
+
+    /** The formatting the layout needs, or null for a plain box (laid out exactly as before). */
+    fun richFormat(): com.xnotes.core.text.RichFormat? =
+        com.xnotes.core.text.RichFormat(spans, align, lineSpacing).takeUnless { it.isPlain }
+
+    /** Room left round the text when the box has a background or an outline. */
+    private val framePad: Double get() = if (fill != null || border != null) FRAME_PAD else 0.0
+
     val font get() = FontSpec(pointSize, face)
 
     /** Height the current text needs at the current width (empty ⇒ one line). */
-    fun contentHeight(): Double = measurer.measure(text.ifEmpty { " " }, font, width, FLAGS).h
+    fun contentHeight(): Double {
+        val rich = richFormat() ?: return measurer.measure(text.ifEmpty { " " }, font, width, FLAGS).h
+        return measurer.measureRich(text, font, width, rich).h
+    }
 
     override fun bounds(): Rect = Rect(pos.x, pos.y, width, maxOf(height, contentHeight()))
 
+    override fun paintBounds(): Rect = if (framePad > 0.0) bounds().outset(framePad + 1.0) else bounds()
+
     override fun paint(r: Renderer) {
+        val b = bounds()
+        if (framePad > 0.0) {
+            val frame = b.outset(framePad)
+            fill?.let { r.fillRect(frame, it) }
+            border?.let { r.strokeRect(frame, com.xnotes.core.pal.Pen(color = it, width = 1.5, cosmetic = false)) }
+        }
         if (text.isEmpty()) return
-        r.drawText(text, bounds(), font, rgba, FLAGS)
+        val rich = richFormat()
+        if (rich == null) r.drawText(text, b, font, rgba, FLAGS) else r.drawRichText(text, b, font, rgba, rich)
+    }
+
+    /** Copies the formatting (spans, alignment, spacing, background, outline) onto [other]. */
+    fun copyFormatTo(other: TextItem) {
+        other.spans = spans
+        other.align = align
+        other.lineSpacing = lineSpacing
+        other.fill = fill
+        other.border = border
     }
 
     override fun translate(dx: Double, dy: Double) {
@@ -94,6 +136,8 @@ class TextItem(
     companion object {
         const val KIND = "text"
         const val DEFAULT_WIDTH = 300.0
+        /** Room between a framed box's text and its background edge, in content px. */
+        const val FRAME_PAD = 8.0
         const val DEFAULT_POINT_SIZE = 13.0
         val DEFAULT_FACE = FontFace.MONO
         val DEFAULT_COLOR = Rgba(236, 236, 236, 255)
@@ -121,3 +165,26 @@ private data class TextSnapshot(
     val height: Double,
     val pointSize: Double,
 ) : GeometrySnapshot
+
+/** Everything about a text box's look, its base style and formatting both, for one undo step. */
+data class TextBoxLook(
+    val style: TextStyle,
+    val spans: List<com.xnotes.core.text.TextSpan>,
+    val align: com.xnotes.core.text.ParaAlign,
+    val lineSpacing: Double,
+    val fill: Rgba?,
+    val border: Rgba?,
+) {
+    fun applyTo(t: TextItem) {
+        style.applyTo(t)
+        t.spans = spans
+        t.align = align
+        t.lineSpacing = lineSpacing
+        t.fill = fill
+        t.border = border
+    }
+
+    companion object {
+        fun of(t: TextItem) = TextBoxLook(TextStyle.of(t), t.spans, t.align, t.lineSpacing, t.fill, t.border)
+    }
+}

@@ -8,6 +8,8 @@ data class ToolbarLook(
     val floating: Boolean = true,
     /** The paged bar folds related tools into a few group buttons instead of one button each. */
     val grouped: Boolean = true,
+    /** What the pencil case (the bar) is made of. */
+    val case: ToolbarCase = ToolbarCase.LEATHER,
 )
 
 /** Which edge of its pane the toolbar runs along. */
@@ -32,5 +34,21 @@ enum class ToolbarSize(val id: String) {
 
     companion object {
         fun fromId(id: String): ToolbarSize = entries.find { it.id == id } ?: REGULAR
+    }
+}
+
+/** The material the toolbar (his "estojo") is drawn in. */
+enum class ToolbarCase(val id: String) {
+    CLASSIC("classic"),
+    GLASS("glass"),
+    LEATHER("leather"),
+    WOOD("wood"),
+    DENIM("denim"),
+    METAL("metal"),
+    CANDY("candy"),
+    MIDNIGHT("midnight");
+
+    companion object {
+        fun fromId(id: String): ToolbarCase = entries.find { it.id == id } ?: LEATHER
     }
 }

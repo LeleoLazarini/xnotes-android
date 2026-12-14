@@ -193,13 +193,18 @@ class EditText(
     private val item: TextItem,
     private val oldText: String,
     private val newText: String,
+    /** The character formatting before and after: typing carries it along, so it changes with the text. */
+    private val oldSpans: List<com.xnotes.core.text.TextSpan> = item.spans,
+    private val newSpans: List<com.xnotes.core.text.TextSpan> = item.spans,
 ) : Command {
     override fun redo() {
         item.text = newText
+        item.spans = newSpans
     }
 
     override fun undo() {
         item.text = oldText
+        item.spans = oldSpans
     }
 
     override fun touched(locate: (CanvasItem) -> Page?) = pagedItems(listOf(item), locate)
@@ -213,6 +218,18 @@ class RestyleText(
 ) : Command {
     override fun redo() = newStyle.applyTo(item)
     override fun undo() = oldStyle.applyTo(item)
+
+    override fun touched(locate: (CanvasItem) -> Page?) = pagedItems(listOf(item), locate)
+}
+
+/** Restyle a text box as a whole: base style and formatting (spans, alignment, spacing, frame). */
+class RestyleTextBox(
+    private val item: TextItem,
+    private val oldLook: com.xnotes.core.model.TextBoxLook,
+    private val newLook: com.xnotes.core.model.TextBoxLook,
+) : Command {
+    override fun redo() = newLook.applyTo(item)
+    override fun undo() = oldLook.applyTo(item)
 
     override fun touched(locate: (CanvasItem) -> Page?) = pagedItems(listOf(item), locate)
 }

@@ -34,7 +34,16 @@ enum class Brush(val id: String, val grain: Boolean) {
     STAMP_STAR("stamp_star", grain = false),
     STAMP_HEART("stamp_heart", grain = false),
     STAMP_DOTS("stamp_dots", grain = false),
-    STAMP_HATCH("stamp_hatch", grain = false);
+    STAMP_HATCH("stamp_hatch", grain = false),
+
+    /** Charcoal: coarse, irregular tooth, deep black once pressed, broken at a light touch. */
+    CHARCOAL("charcoal", grain = true),
+
+    /** Mechanical-pencil lead: a very fine, tight tooth and an even line. */
+    LEAD("lead", grain = true),
+
+    /** Soft pastel / Conté: chalky but fuller than board chalk, fills as it is worked. */
+    PASTEL("pastel", grain = true);
 
     /** Paints in one pass from start to end, so it is never baked in runs. */
     val wholeStrokeOnly: Boolean get() = this == WATERCOLOR || this == GOUACHE || this == AIRBRUSH || isStamp

@@ -522,8 +522,11 @@ class Stroke(
      */
     private fun paintBrush(r: Renderer, centers: FloatArray, radii: FloatArray, from: Int, count: Int, color: Rgba, g: StrokeGeometry?) {
         when (config.brush) {
-            Brush.PENCIL, Brush.CRAYON, Brush.CHALK ->
-                r.fillGrainRibbon(centers, radii, from, count, color, config.brush, grainLevels(from + count))
+            Brush.PENCIL, Brush.CRAYON, Brush.CHALK, Brush.CHARCOAL, Brush.LEAD, Brush.PASTEL ->
+                r.fillGrainRibbon(
+                    centers, radii, from, count, color, config.brush, grainLevels(from + count),
+                    brushSeed(), config.grain.coerceIn(0.0, 1.0), config.grainSize.coerceIn(0.4, 3.0),
+                )
             Brush.WATERCOLOR -> {
                 // A wash: one translucent layer, multiplied so crossing washes mix like pigment,
                 // with the pigment pooling slightly darker at the edge where it dried.

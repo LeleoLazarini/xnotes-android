@@ -1,5 +1,21 @@
 package com.xnotes.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -87,6 +103,9 @@ interface TextEditHost {
     /** Mirror the field's text back to the model. */
     fun updateEditingText(text: String)
 
+    /** The open formatted-box edit, or null for plain text (a shape's label, a canvas's box). */
+    val richSession: RichEditSession? get() = null
+
     /** A one-finger drag over the field: scroll the view and keep the edit open. */
     fun panWhileEditing(dxFinger: Float, dyFinger: Float)
 
@@ -116,7 +135,9 @@ interface TextEditHost {
 fun TextEditorOverlay(editor: TextEditHost, field: EditingField) {
     val density = LocalDensity.current
     val palette = LocalPalette.current
-    var value by remember { mutableStateOf(TextFieldValue(field.text, TextRange(field.text.length))) }
+    var plainValue by remember { mutableStateOf(TextFieldValue(field.text, TextRange(field.text.length))) }
+    val rich = editor.richSession
+    val value = rich?.value ?: plainValue
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val focusRequester = remember { FocusRequester() }
 
@@ -144,8 +165,8 @@ fun TextEditorOverlay(editor: TextEditHost, field: EditingField) {
         BasicTextField(
             value = value,
             onValueChange = {
-                value = it
-                editor.updateEditingText(it.text)
+                if (rich != null) rich.onValueChange(it) else plainValue = it
+                if (rich == null) editor.updateEditingText(it.text)
             },
             modifier = Modifier
                 .then(NoBringIntoViewElement)
@@ -163,6 +184,19 @@ fun TextEditorOverlay(editor: TextEditHost, field: EditingField) {
                 // page/PDF underneath show through while typing (true WYSIWYG). The border marks the
                 // bounds; its width is pre-divided so it stays 1dp after the layer scale.
                 .border(Dp(1f / z), palette.accent.toComposeColor())
+                // A formatted box's background shows while it is typed in, as it will on the page.
+                .then(field.fill?.let { Modifier.background(it.toComposeColor()) } ?: Modifier)
+                // Ctrl+B / I / U on a hardware keyboard format the selection, as in any editor.
+                .onPreviewKeyEvent { e ->
+                    val r = rich ?: return@onPreviewKeyEvent false
+                    if (e.type != KeyEventType.KeyDown || !e.isCtrlPressed) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.B -> { r.toggle({ it.bold }) { s, v -> s.copy(bold = v) }; true }
+                        Key.I -> { r.toggle({ it.italic }) { s, v -> s.copy(italic = v) }; true }
+                        Key.U -> { r.toggle({ it.underline }) { s, v -> s.copy(underline = v) }; true }
+                        else -> false
+                    }
+                }
                 .focusRequester(focusRequester)
                 .onGloballyPositioned { coords = it }
                 .pointerInput(Unit) {
@@ -206,9 +240,19 @@ fun TextEditorOverlay(editor: TextEditHost, field: EditingField) {
                 color = field.rgba.toComposeColor(),
                 fontFamily = field.face.toComposeFamily(),
                 fontSize = fontSp,
-                textAlign = if (field.centred) TextAlign.Center else TextAlign.Start,
+                textAlign = if (field.centred) TextAlign.Center else when (field.align) {
+                    com.xnotes.core.text.ParaAlign.CENTER -> TextAlign.Center
+                    com.xnotes.core.text.ParaAlign.RIGHT -> TextAlign.End
+                    com.xnotes.core.text.ParaAlign.JUSTIFY -> TextAlign.Justify
+                    else -> TextAlign.Start
+                },
+                lineHeight = if (field.lineSpacing != 1.0) fontSp * (LINE_HEIGHT_OF_FONT * field.lineSpacing).toFloat() else androidx.compose.ui.unit.TextUnit.Unspecified,
             ),
             cursorBrush = SolidColor(palette.accent.toComposeColor()),
+            visualTransformation = if (rich == null) VisualTransformation.None else {
+                val spans = rich.spans
+                VisualTransformation { t -> TransformedText(richAnnotated(t, spans, density), OffsetMapping.Identity) }
+            },
         )
     }) { measurables, constraints ->
         val placeable = measurables[0].measure(Constraints())
@@ -216,4 +260,37 @@ fun TextEditorOverlay(editor: TextEditHost, field: EditingField) {
             placeable.place(field.x.roundToInt(), field.y.roundToInt())
         }
     }
+}
+
+/** A font's own line height as a share of its size, roughly; a box's line spacing multiplies it. */
+private const val LINE_HEIGHT_OF_FONT = 1.17
+
+/** [text] with a box's spans as Compose styles, sized on the same content-px grid as the field. */
+private fun richAnnotated(text: AnnotatedString, spans: List<com.xnotes.core.text.TextSpan>, density: androidx.compose.ui.unit.Density): AnnotatedString {
+    val b = AnnotatedString.Builder(text)
+    val n = text.length
+    for (s in spans) {
+        val a = s.start.coerceIn(0, n)
+        val e = s.end.coerceIn(0, n)
+        if (e <= a) continue
+        val st = s.style
+        val deco = listOfNotNull(
+            TextDecoration.Underline.takeIf { st.underline },
+            TextDecoration.LineThrough.takeIf { st.strike },
+        )
+        b.addStyle(
+            SpanStyle(
+                color = st.color?.toComposeColor() ?: Color.Unspecified,
+                fontWeight = if (st.bold) FontWeight.Bold else null,
+                fontStyle = if (st.italic) FontStyle.Italic else null,
+                fontFamily = st.face?.toComposeFamily(),
+                fontSize = st.sizePt?.let { with(density) { (it * com.xnotes.platform.AndroidText.POINTS_TO_PX).toFloat().toSp() } } ?: androidx.compose.ui.unit.TextUnit.Unspecified,
+                background = st.highlight?.toComposeColor() ?: Color.Unspecified,
+                textDecoration = if (deco.isEmpty()) null else TextDecoration.combine(deco),
+            ),
+            a,
+            e,
+        )
+    }
+    return b.toAnnotatedString()
 }

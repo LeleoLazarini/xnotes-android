@@ -19,8 +19,8 @@ enum class PenFamily(val id: String) {
             Tool.HIGHLIGHTER -> HIGHLIGHTER
             Tool.TAPER -> BRUSH
             Tool.BRUSH -> when (config.brush) {
-                Brush.PENCIL -> PENCIL
-                Brush.CRAYON, Brush.CHALK -> CHALK
+                Brush.PENCIL, Brush.LEAD -> PENCIL
+                Brush.CRAYON, Brush.CHALK, Brush.CHARCOAL, Brush.PASTEL -> CHALK
                 Brush.WATERCOLOR, Brush.SPRAY, Brush.RAINBOW, Brush.GOUACHE, Brush.AIRBRUSH,
                 Brush.STAMP_STAR, Brush.STAMP_HEART, Brush.STAMP_DOTS, Brush.STAMP_HATCH -> BRUSH
             }
@@ -60,8 +60,10 @@ object BuiltInPens {
         PenPreset(id, name, tool, config, builtIn = true, family = family)
 
     private fun d(tool: Tool) = ToolDefaults.configFor(tool)
-    private fun pencil(width: Double, min: Double, color: Rgba?) =
-        d(Tool.BRUSH).copy(baseWidth = width, pressureMinFactor = min, brush = Brush.PENCIL, colorOverride = color)
+    private fun lead(width: Double, color: Rgba?, min: Double = 0.85, grain: Double = 0.55) =
+        d(Tool.BRUSH).copy(baseWidth = width, pressureMinFactor = min, brush = Brush.LEAD, colorOverride = color, grain = grain)
+    private fun pencil(width: Double, min: Double, color: Rgba?, grain: Double = ToolConfig.DEFAULT_GRAIN, size: Double = 1.0) =
+        d(Tool.BRUSH).copy(baseWidth = width, pressureMinFactor = min, brush = Brush.PENCIL, colorOverride = color, grain = grain, grainSize = size)
     private fun hl(width: Double, alpha: Double, color: Rgba, straight: Boolean = false) =
         d(Tool.HIGHLIGHTER).copy(baseWidth = width, highlighterAlpha = alpha, colorOverride = color, straightLine = straight)
     private fun flat(width: Double, color: Rgba? = null) =
@@ -98,14 +100,30 @@ object BuiltInPens {
         pen(F, "review", "Revisão verde", Tool.PEN, d(Tool.PEN).copy(baseWidth = 2.2, colorOverride = Rgba(22, 128, 61))),
 
         // Lápis
-        pen(L, "pencil-2h", "Lápis 2H (duro)", Tool.BRUSH, pencil(1.9, 0.75, Rgba(118, 118, 126))),
+        pen(L, "pencil-4h", "Lápis 4H (bem duro, esboço leve)", Tool.BRUSH, pencil(1.6, 0.8, Rgba(140, 140, 148), grain = 0.85)),
+        pen(L, "pencil-2h", "Lápis 2H (duro)", Tool.BRUSH, pencil(1.9, 0.75, Rgba(118, 118, 126), grain = 0.8)),
         pen(L, "pencil-hb", "Lápis HB", Tool.BRUSH, pencil(2.2, 0.65, Rgba(60, 60, 66))),
         pen(L, "pencil-2b", "Lápis 2B", Tool.BRUSH, pencil(2.8, 0.60, Rgba(48, 48, 54))),
-        pen(L, "pencil-6b", "Lápis 6B (macio)", Tool.BRUSH, pencil(3.8, 0.55, Rgba(38, 38, 42))),
-        pen(L, "mechanical", "Lapiseira 0.5", Tool.BRUSH, pencil(1.4, 0.85, Rgba(70, 70, 76))),
+        pen(L, "pencil-4b", "Lápis 4B", Tool.BRUSH, pencil(3.3, 0.55, Rgba(42, 42, 47), grain = 0.6)),
+        pen(L, "pencil-6b", "Lápis 6B (macio)", Tool.BRUSH, pencil(3.8, 0.55, Rgba(38, 38, 42), grain = 0.55)),
+        pen(L, "pencil-8b", "Lápis 8B (bem macio, preto)", Tool.BRUSH, pencil(4.4, 0.50, Rgba(30, 30, 34), grain = 0.5)),
+        pen(L, "pencil-smooth", "Lápis liso (acabamento sem grão)", Tool.BRUSH, pencil(2.6, 0.6, Rgba(52, 52, 58), grain = 0.0)),
+        pen(L, "pencil-sketch", "Lápis de esboço (grão aberto)", Tool.BRUSH, pencil(3.0, 0.35, Rgba(70, 70, 78), grain = 1.0, size = 1.4)),
+        pen(L, "graphite-block", "Grafite integral (largo)", Tool.BRUSH, pencil(8.0, 0.25, Rgba(45, 45, 50), grain = 0.75, size = 1.3)),
+        pen(L, "shading", "Lápis de sombrear (deite a caneta)", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 9.0, pressureMinFactor = 0.08, brush = Brush.PENCIL, tiltShade = true)),
+
+        // Lapiseiras: grafite fino, traço de largura quase constante
+        pen(L, "mechanical-03", "Lapiseira 0.3", Tool.BRUSH, lead(1.0, Rgba(70, 70, 76))),
+        pen(L, "mechanical", "Lapiseira 0.5", Tool.BRUSH, lead(1.4, Rgba(70, 70, 76))),
+        pen(L, "mechanical-07", "Lapiseira 0.7", Tool.BRUSH, lead(1.9, Rgba(64, 64, 70))),
+        pen(L, "mechanical-09", "Lapiseira 0.9", Tool.BRUSH, lead(2.4, Rgba(60, 60, 66))),
+        pen(L, "mechanical-2b", "Lapiseira 0.5 2B (escura)", Tool.BRUSH, lead(1.5, Rgba(40, 40, 45), grain = 0.45)),
+        pen(L, "mechanical-20", "Lapiseira 2.0 (grafite grosso)", Tool.BRUSH, lead(4.2, Rgba(55, 55, 60), min = 0.7, grain = 0.65)),
+
+        // Lápis de cor
         pen(L, "colored-pencil", "Lápis de cor", Tool.BRUSH, pencil(3.0, 0.60, null)),
         pen(L, "colored-pencil-wide", "Lápis de cor grosso", Tool.BRUSH, pencil(4.6, 0.55, null)),
-        pen(L, "shading", "Lápis de sombrear (deite a caneta)", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 9.0, pressureMinFactor = 0.08, brush = Brush.PENCIL, tiltShade = true)),
+        pen(L, "cp-creamy", "Lápis de cor cremoso (cobre bem)", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 3.4, pressureMinFactor = 0.5, brush = Brush.PENCIL, grain = 0.4)),
         pen(L, "cp-soft", "Lápis de cor macio", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 2.8, pressureMinFactor = 0.5, brush = Brush.CRAYON)),
         pen(L, "cp-hard", "Lápis de cor duro (ponta fina)", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 1.4, pressureMinFactor = 0.3, brush = Brush.PENCIL)),
         pen(L, "cp-watercolor", "Lápis aquarelável", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 3.4, pressureMinFactor = 0.45, brush = Brush.WATERCOLOR)),
@@ -137,7 +155,13 @@ object BuiltInPens {
         // Gizes
         pen(C, "chalk", "Giz de lousa", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 6.0, pressureMinFactor = 0.80, brush = Brush.CHALK)),
         pen(C, "chalk-wide", "Giz colorido grosso", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 9.0, pressureMinFactor = 0.80, brush = Brush.CHALK)),
-        pen(C, "charcoal", "Carvão", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 7.0, pressureMinFactor = 0.65, brush = Brush.CHALK, colorOverride = Rgba(28, 28, 30))),
+        pen(C, "charcoal", "Carvão", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 7.0, pressureMinFactor = 0.65, brush = Brush.CHARCOAL, colorOverride = Rgba(28, 28, 30))),
+        pen(C, "charcoal-vine", "Carvão vegetal (fino, claro)", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 4.5, pressureMinFactor = 0.45, brush = Brush.CHARCOAL, colorOverride = Rgba(52, 52, 56), grain = 0.9)),
+        pen(C, "charcoal-compressed", "Carvão comprimido (preto intenso)", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 9.0, pressureMinFactor = 0.7, brush = Brush.CHARCOAL, colorOverride = Rgba(18, 18, 20), grain = 0.55)),
+        pen(C, "charcoal-pencil", "Lápis carvão", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 3.2, pressureMinFactor = 0.55, brush = Brush.CHARCOAL, colorOverride = Rgba(24, 24, 26), grain = 0.65, grainSize = 0.7)),
+        pen(C, "sanguine", "Sanguínea (giz conté)", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 5.0, pressureMinFactor = 0.6, brush = Brush.PASTEL, colorOverride = Rgba(150, 62, 42))),
+        pen(C, "conte-white", "Giz conté branco", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 5.0, pressureMinFactor = 0.6, brush = Brush.PASTEL, colorOverride = Rgba(246, 244, 238))),
+        pen(C, "soft-pastel", "Pastel seco macio", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 11.0, pressureMinFactor = 0.6, brush = Brush.PASTEL)),
         pen(C, "crayon", "Giz de cera", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 7.0, pressureMinFactor = 0.75, brush = Brush.CRAYON)),
         pen(C, "crayon-fine", "Giz de cera fino", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 4.0, pressureMinFactor = 0.75, brush = Brush.CRAYON)),
         pen(C, "pastel", "Giz pastel", Tool.BRUSH, d(Tool.BRUSH).copy(baseWidth = 12.0, pressureMinFactor = 0.85, brush = Brush.CRAYON)),
